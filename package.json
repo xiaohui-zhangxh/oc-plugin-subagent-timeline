@@ -1,0 +1,38 @@
+{
+  "name": "oc-plugin-subagent-timeline",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OpenCode v2 plugin: subagent timeline with runtime, tokens, cache hit rate and estimated cost",
+  "license": "MIT",
+  "author": "xiaohui-zhangxh",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xiaohui-zhangxh/oc-plugin-subagent-timeline.git"
+  },
+  "homepage": "https://github.com/xiaohui-zhangxh/oc-plugin-subagent-timeline#readme",
+  "bugs": {
+    "url": "https://github.com/xiaohui-zhangxh/oc-plugin-subagent-timeline/issues"
+  },
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "subagents",
+    "timeline",
+    "observability",
+    "tokens",
+    "cost"
+  ],
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite build --watch"
+  },
+  "dependencies": {
+    "@opencode/plugin": "^2.4.3",
+    "solid-js": "^1.9.0"
+  },
+  "devDependencies": {
+    "vite": "^7.0.0",
+    "vite-plugin-solid": "^2.11.0"
+  }
+}

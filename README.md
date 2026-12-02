@@ -52,6 +52,13 @@ npm run dev
 
 The UI uses RPC polling, not server push: every 2 seconds while any subagent is running, every 10 seconds otherwise. Running durations tick locally once a second. The TUI also listens to session events to refresh immediately.
 
+## Performance / 性能
+
+- The panel polls only while its pane is `visible`. Selecting another tab, hiding the side region, or closing the tab stops the timer and the RPC calls. The TUI panel unmounts and clears its timer and session listeners when it closes.
+- While visible: one RPC every 2 seconds if a subagent is running, every 10 seconds otherwise. The one-second duration tick only runs while a running row exists; an idle panel does not re-render every second.
+- The server records execution start/end spans (a few map writes per execution, no polling) so past runs stay accurate. Model prices are cached for 5 minutes.
+- A failed RPC backs off 10 seconds instead of retrying on the one-second duration tick.
+
 ## Data / 数据口径
 
 - Each Task call creates a child session with `parentID`; one row per child session.

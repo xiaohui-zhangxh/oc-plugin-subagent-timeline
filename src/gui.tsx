@@ -131,36 +131,56 @@ export default Plugin.define({
           setView(response)
           setFetchedAt(Date.now())
           setError(undefined)
-          last = Date.now()
+          last = Date.now() + (response.sessions.some((row) => row.status === "running") ? 2_000 : 10_000)
         } catch (cause) {
           if (alive) setError(errorText(cause))
+          // A failing RPC must not turn the 1s duration tick into a 1s retry loop.
+          last = Date.now() + 10_000
         } finally {
           busy = false
         }
       }
 
+      // The side panel can be open in the strip while its pane is hidden or another tab is
+      // selected. In those states there is nothing to update, so no timer and no RPC.
+      const visible = () => ctx.layout.state(key, props.session) === "visible"
+      let timer: ReturnType<typeof setInterval> | undefined
+
+      const tick = () => {
+        if ((view()?.sessions ?? []).some((row) => row.status === "running")) setNow(Date.now())
+        if (!visible()) return
+        const sessionID = props.session.id
+        if (!sessionID || Date.now() < last) return
+        void load(sessionID)
+      }
+
+      const start = () => {
+        if (!timer) timer = setInterval(tick, 1_000)
+      }
+      const stop = () => {
+        if (!timer) return
+        clearInterval(timer)
+        timer = undefined
+      }
+
       createEffect(() => {
         const sessionID = props.session.id
-        if (!sessionID) return
+        const shown = visible()
         generation++
+        if (!sessionID || !shown) {
+          stop()
+          return
+        }
+        start()
         setView(undefined)
         setError(undefined)
         last = 0
         void load(sessionID)
       })
 
-      const timer = setInterval(() => {
-        setNow(Date.now())
-        const sessionID = props.session.id
-        if (!sessionID) return
-        const poll = view()?.sessions.some((row) => row.status === "running") ? 2_000 : 10_000
-        if (Date.now() - last < poll) return
-        void load(sessionID)
-      }, 1_000)
-
       onCleanup(() => {
         alive = false
-        clearInterval(timer)
+        stop()
       })
 
       const rows = () => view()?.sessions ?? []

@@ -61,9 +61,11 @@ export default Plugin.define({
           setView(response)
           setFetchedAt(Date.now())
           setError(undefined)
-          last = Date.now()
+          last = Date.now() + (response.sessions.some((row) => row.status === "running") ? POLL_FAST : POLL_SLOW)
         } catch (cause) {
           if (alive) setError(errorText(cause))
+          // A failing RPC must not turn the 1s duration tick into a 1s retry loop.
+          last = Date.now() + POLL_SLOW
         } finally {
           busy = false
         }
@@ -205,11 +207,10 @@ export default Plugin.define({
       })
 
       const timer = setInterval(() => {
-        setNow(Date.now())
+        // Re-render once a second only while a duration can actually change.
+        if (rows().some((row) => row.status === "running")) setNow(Date.now())
         if (!props.panel.sessionID) return
-        const poll = rows().some((row) => row.status === "running") ? POLL_FAST : POLL_SLOW
-        if (Date.now() - last < poll) return
-        last = Date.now()
+        if (Date.now() < last) return
         void load(props.panel.sessionID)
       }, 1_000)
 

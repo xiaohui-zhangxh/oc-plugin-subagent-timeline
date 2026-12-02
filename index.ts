@@ -39,7 +39,7 @@ const MAX_ROWS = 400
 const PAGE = 100
 const MAX_TRACES = 4000
 const TRACE_TTL = 7 * 24 * 3_600_000
-const PRICE_TTL = 60_000
+const PRICE_TTL = 5 * 60_000
 
 let priceCache: { at: number; map: Map<string, Price> } | undefined
 

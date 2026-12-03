@@ -1,6 +1,6 @@
 {
   "name": "oc-plugin-subagent-timeline",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "OpenCode v2 plugin: subagent timeline with runtime, tokens, cache hit rate and estimated cost",
   "license": "MIT",

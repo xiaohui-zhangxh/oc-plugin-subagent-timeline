@@ -227,6 +227,8 @@ export default Plugin.define({
           `${clock(row.startedAt)} → ${row.status === "running" ? ctx.t("status.running") : row.endedAt ? clock(row.endedAt) : "—"}`,
           `${ctx.t("run")} ${duration(durationOf(row))}`,
         ]
+        const wall = endOf(row) - row.startedAt
+        if (wall - durationOf(row) > 1_000) parts.push(`${ctx.t("wall")} ${duration(wall)}`)
         if (row.spawnedAt < row.startedAt - 1_000) parts.push(`${ctx.t("dispatched")} ${clock(row.spawnedAt)}`)
         parts.push(`${row.estimated ? ctx.t("estimated") : `${row.runs} ${ctx.t("segments")}`}`)
         parts.push(
@@ -266,7 +268,7 @@ export default Plugin.define({
               </div>
               <span style="font-size:10px;opacity:.5;white-space:nowrap;font-variant-numeric:tabular-nums">
                 {rows().length > 0
-                  ? `${rows().length} ${ctx.t("unit")} · ${running()} ${ctx.t("running")} · ${duration(span())}`
+                  ? `${rows().length} ${ctx.t("unit")} · ${running()} ${ctx.t("running")} · ${ctx.t("wall")} ${duration(span())}`
                   : ""}
               </span>
             </div>

@@ -6,7 +6,7 @@ An OpenCode v2 plugin that shows every subagent of a session as a timeline: star
 
 ## Features / 功能
 
-- **Summary / 简介** — a Gantt-style timeline of all subagents, sorted by start time. Running rows grow every second. Click a row to open the child session.
+- **Summary / 简介** — a Gantt-style timeline of all subagents, sorted by start time. Running rows grow every second. Click a row to open the child session. The header shows the wall span (first start → last end) as `51h 45m`, so it is not confused with a minute count.
 - **Details / 明细** — per-subagent model, input/output tokens, input cache rate and estimated amount, with totals. The Desktop view is a table; the TUI view is a two-line list.
 - **Read-only** — it only reads sessions and execution events; it never changes a session or steals focus.
 - **No command collision** — OpenCode already ships `session.timeline` and a `Subagents` view, so the slash command is the full plugin name, `/subagent-timeline`.
@@ -62,8 +62,10 @@ The UI uses RPC polling, not server push: every 2 seconds while any subagent is 
 ## Data / 数据口径
 
 - Each Task call creates a child session with `parentID`; one row per child session.
-- The server records `session.execution.started/succeeded/failed/interrupted` spans, so a subagent that is resumed later keeps its total run time.
-- `time.busy` / `time.idle` in the session table only keep the last execution. Sessions that ended before the plugin loaded fall back to that table and show `~` before the duration.
+- The server records `session.execution.started/succeeded/failed/interrupted` spans, so a subagent that is resumed later keeps its total run time. The header's `跨度` is first start → last end across the tree, not the sum of the rows; rows run in parallel and a subagent can be woken again later, so a row's total is not bounded by the start-to-start gap to the next row.
+- Durations are human-readable with at most two adjacent units and no zero trailing unit: `51h 45m`, `1h 15m`, `6m 56s`, `51s`, `<1s` under a second. Seconds are omitted once the duration reaches an hour.
+- Sessions that ended before the plugin loaded have no live spans. The server rebuilds their turns from the transcript (`session.context`): each turn runs from its first user/assistant message to the `idle` marker that closes it. These rows show `~` before the duration.
+- A session move emits `location-switched` + `idle`, a zero-work execution that overwrites `time.busy/idle` with a few milliseconds. The transcript rebuild drops those markers, so moved sessions still show their real turns. The session table's last-execution window is used only when the transcript is unavailable.
 - Input tokens = non-cached input + cache read + cache write (the whole prompt). Output tokens = `tokens.output`.
 - Cache rate = `cache.read / (input + cache.read + cache.write)`. The totals row is weighted by tokens.
 - Amount = model unit price × tokens: `input × input price + (output + reasoning) × output price + cache.read × cache read price + cache.write × cache write price`, per million tokens. Prices come from the model list; when a router model has no price, the same model ID from another provider is used as a fallback. The actual billed amount is `session.cost`, shown in the tooltip/detail. OpenCode Go subscriptions bill 0, so the table shows the equivalent API amount; models with a price (for example teamorouter) agree, and models with no price show `—`.
@@ -72,7 +74,7 @@ The UI uses RPC polling, not server push: every 2 seconds while any subagent is 
 
 - Direct subagents only by default (`maxDepth` 1; the current `experimental.subagent_depth: 1`). Deeper trees need `maxDepth` 2.
 - The most recent 200 subagents are shown; older ones are marked truncated.
-- Execution spans live in the server process. After a server restart the timeline falls back to session-table estimates.
+- Execution spans live in the server process. After a server restart the timeline rebuilds untraced sessions from the transcript, then falls back to the session table.
 - Read-only; it never modifies sessions.
 - TUI copy is Chinese; the Desktop panel has English and Chinese labels.
 

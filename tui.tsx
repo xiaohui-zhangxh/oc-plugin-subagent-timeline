@@ -137,7 +137,7 @@ export default Plugin.define({
         if (!value) return ""
         const parts = [`${rows().length} 个`, `${running()} 运行中`, `跨度 ${duration(span())}`]
         if (value.truncated) parts.push("已截断")
-        return parts.join(" · ")
+        return truncate(parts.join(" · "), content())
       }
       const detail = () => {
         const row = rows()[cursor()]

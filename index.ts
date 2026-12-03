@@ -20,6 +20,11 @@ type SessionInfo = {
 
 type Span = { start: number; end: number }
 
+type Message = {
+  type?: string
+  time?: { created?: unknown; completed?: unknown }
+}
+
 // The session table only keeps the last execution. A subagent that is woken again later loses the
 // original run, so the server records execution spans as they happen. The table remains the
 // fallback for sessions that started before the plugin loaded or after a server restart.
@@ -29,6 +34,11 @@ type Trace = {
   updatedAt: number
   lastStartID?: string
   lastEndID?: string
+  // Some bookkeeping events (a session move emits `location-switched` + `idle`) start and end a
+  // zero-work execution, which overwrites `time.busy/idle` with a few milliseconds. `recoverAt`
+  // records a transcript rebuild and keeps it from repeating on every poll.
+  recovered?: boolean
+  recoverAt?: number
 }
 
 type Price = { input?: number; output?: number; cache?: { read?: number; write?: number } }
@@ -40,6 +50,10 @@ const PAGE = 100
 const MAX_TRACES = 4000
 const TRACE_TTL = 7 * 24 * 3_600_000
 const PRICE_TTL = 5 * 60_000
+const RECOVER_TTL = 10 * 60_000
+const RECOVER_BUDGET = 1_200
+const RECOVER_LIMIT = 40
+const RECOVER_TIMEOUT = 3_000
 
 let priceCache: { at: number; map: Map<string, Price> } | undefined
 
@@ -71,6 +85,73 @@ function traceOf(sessionID: string): Trace {
     traces.set(sessionID, trace)
   }
   return trace
+}
+
+// Every turn starts with a user/synthetic message and is closed by the `idle` marker the server
+// writes when the execution ends. Markers without such messages (a location or model switch) did
+// no work and must not become a sub-second span.
+function spansFromMessages(messages: readonly Message[]): Span[] {
+  const spans: Span[] = []
+  let start = 0
+  let end = 0
+  const flush = () => {
+    if (start > 0 && end > start) spans.push({ start, end })
+    start = 0
+    end = 0
+  }
+  for (const message of messages) {
+    const created = millis(message.time?.created)
+    if (created <= 0) continue
+    if (message.type === "idle") {
+      flush()
+      continue
+    }
+    const work =
+      message.type === "assistant" || message.type === "user" || message.type === "synthetic" || message.type === "shell" || message.type === "compaction"
+    if (!work) continue
+    if (start === 0) start = created
+    const completed = millis(message.time?.completed)
+    end = Math.max(end, completed, created)
+  }
+  flush()
+  return spans
+}
+
+async function recover(ctx: Plugin.Context, info: SessionInfo, trace: Trace) {
+  trace.recoverAt = Date.now()
+  let cancel: (() => void) | undefined
+  const context = ctx.session.context({ sessionID: info.id }).catch(() => undefined)
+  // A stuck context read must not hold the whole poll; give up and let a later poll retry.
+  const timeout = new Promise<undefined>((resolve) => {
+    const handle = setTimeout(resolve, RECOVER_TIMEOUT)
+    cancel = () => clearTimeout(handle)
+  })
+  const messages = (await Promise.race([context, timeout])) as readonly Message[] | undefined
+  if (cancel) cancel()
+  // A live execution may have been recorded while the transcript was in flight.
+  if (!Array.isArray(messages) || messages.length === 0 || trace.spans.length > 0) return
+  const spans = spansFromMessages(messages)
+  if (spans.length === 0) return
+  trace.spans = spans
+  trace.recovered = true
+  trace.updatedAt = spans[spans.length - 1].end
+  if (!trace.outcome && info.outcome) trace.outcome = info.outcome
+}
+
+// Sessions that finished before the plugin loaded have no live spans. Rebuild their turns from the
+// transcript; the session table only keeps the last execution and some events overwrite even that,
+// so it is the fallback when the transcript is missing.
+async function hydrate(ctx: Plugin.Context, info: SessionInfo, now: number): Promise<boolean> {
+  const trace = traces.get(info.id)
+  if (trace && trace.spans.length > 0) return false
+  const busy = millis(info.time?.busy)
+  const idle = millis(info.time?.idle)
+  // A running execution records its own span; rebuilding it from the transcript would double count.
+  if (busy > 0 && busy > idle) return false
+  const target = trace ?? traceOf(info.id)
+  if (target.recoverAt && now - target.recoverAt < RECOVER_TTL) return false
+  await recover(ctx, info, target)
+  return true
 }
 
 function recordStart(sessionID: string, at: number, eventID: string) {
@@ -259,7 +340,7 @@ function toRow(info: SessionInfo, depth: number, now: number, prices: Map<string
     endedAt,
     runMs,
     runs: spans.length > 0 ? spans.length : startedAt > 0 ? 1 : 0,
-    estimated: spans.length === 0,
+    estimated: spans.length === 0 || Boolean(trace?.recovered),
     cost: typeof info.cost === "number" ? info.cost : 0,
     calcCost,
     priced: Boolean(price),
@@ -309,7 +390,7 @@ async function build(ctx: Plugin.Context, sessionID: string, maxDepth: number, l
   if (!rootInfo) throw new Error(`找不到会话 ${sessionID}`)
   const prices = await modelPrices(ctx)
 
-  const rows: TimelineRow[] = []
+  const found: { info: SessionInfo; depth: number }[] = []
   const seen = new Set<string>()
   let truncated = false
 
@@ -318,29 +399,29 @@ async function build(ctx: Plugin.Context, sessionID: string, maxDepth: number, l
   for (const info of first.rows) {
     if (seen.has(info.id)) continue
     seen.add(info.id)
-    rows.push(toRow(info, 1, now, prices))
+    found.push({ info, depth: 1 })
   }
 
   let level = first.rows
   for (let depth = 2; depth <= maxDepth; depth++) {
-    if (rows.length >= limit) {
+    if (found.length >= limit) {
       truncated = true
       break
     }
     const next: SessionInfo[] = []
     for (const parent of level) {
-      if (rows.length >= limit) {
+      if (found.length >= limit) {
         truncated = true
         break
       }
-      const result = await children(ctx, parent.id, limit - rows.length)
+      const result = await children(ctx, parent.id, limit - found.length)
       truncated = truncated || result.more
       for (const child of result.rows) {
         if (seen.has(child.id)) continue
         seen.add(child.id)
-        rows.push(toRow(child, depth, now, prices))
+        found.push({ info: child, depth })
         next.push(child)
-        if (rows.length >= limit) {
+        if (found.length >= limit) {
           truncated = true
           break
         }
@@ -350,11 +431,22 @@ async function build(ctx: Plugin.Context, sessionID: string, maxDepth: number, l
     level = next
   }
 
+  // Rebuilding a transcript is much more expensive than listing sessions, so cap how many happen
+  // per request; the next poll continues with the sessions that were skipped.
+  const deadline = Date.now() + RECOVER_BUDGET
+  let recovered = 0
+  for (const { info } of found) {
+    if (recovered >= RECOVER_LIMIT || Date.now() > deadline) break
+    if (await hydrate(ctx, info, now)) recovered++
+  }
+
+  const builtAt = Date.now()
+  const rows = found.map(({ info, depth }) => toRow(info, depth, builtAt, prices))
   rows.sort((left, right) => left.startedAt - right.startedAt || left.spawnedAt - right.spawnedAt || left.id.localeCompare(right.id))
 
   return {
     root: { id: rootInfo.id, title: rootInfo.title ?? "", agent: rootInfo.agent ?? "" },
-    generatedAt: now,
+    generatedAt: builtAt,
     truncated,
     sessions: rows,
   }

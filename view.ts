@@ -25,12 +25,17 @@ export function clock(ms: number): string {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
 }
 
+// Human-readable duration with at most two adjacent units. Seconds disappear once the duration
+// reaches an hour, and zero trailing units are dropped: 51h45m15s -> "51h 45m", 6m56s -> "6m 56s".
 export function duration(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1_000))
+  if (total === 0) return ms > 0 ? "<1s" : "0s"
   const hours = Math.floor(total / 3_600)
   const minutes = Math.floor((total % 3_600) / 60)
   const seconds = total % 60
-  return hours > 0 ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${minutes}:${pad(seconds)}`
+  if (hours > 0) return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`
+  if (minutes > 0) return seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`
+  return `${seconds}s`
 }
 
 function charWidth(char: string): number {

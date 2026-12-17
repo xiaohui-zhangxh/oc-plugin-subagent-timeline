@@ -1,0 +1,7 @@
+id = "subagent-timeline"
+name = "Subagent Timeline"
+version = "0.1.1"
+contract = "1.21"
+description = "Subagent timeline with runtime, tokens, cache hit rate and estimated cost"
+entry = "gui/init.js"
+capabilities = ["server-write"]

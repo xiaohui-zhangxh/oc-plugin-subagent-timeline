@@ -1,6 +1,8 @@
 # oc-plugin-subagent-timeline
 
-An OpenCode v2 plugin that shows every subagent of a session as a timeline: start order, runtime, current status, model, input/output tokens, input cache hit rate and estimated cost. It works in the Desktop side panel and in the terminal UI.
+An OpenCode v2 plugin that shows every subagent of a session as a timeline: start order, runtime, current status, model, input/output tokens, input cache hit rate and estimated cost. It works in the Desktop side panel (Psychoscript GUI) and in the terminal UI.
+
+当前版本 `v0.2.0`，桌面端面板已迁移到 Psychoscript（`plugin.toml` + `gui/init.js`）；旧的 `src/gui.tsx` 与 `gui-experimental.cjs` 仅保留作参考，不再加载。
 
 一个 OpenCode v2 插件：把一次会话里的子代理按启动顺序列成时间线，显示运行时长、状态、模型、输入/输出 Token、输入缓存率和估算金额。桌面端侧栏和 TUI 都能用。
 
@@ -13,7 +15,7 @@ An OpenCode v2 plugin that shows every subagent of a session as a timeline: star
 
 ## Install / 安装
 
-Requires OpenCode v2. The repository ships the built GUI bundle (`gui-experimental.cjs`), so a source build is only needed after GUI changes.
+Requires OpenCode v2 (OpenCode Desktop 2.6.0+ for the Psychoscript GUI). The Psychoscript GUI loads directly from `plugin.toml` + `gui/init.js`, so no build step is needed for the Desktop panel.
 
 ```sh
 git clone https://github.com/xiaohui-zhangxh/oc-plugin-subagent-timeline \
@@ -30,7 +32,7 @@ Add it to `~/.config/opencode/opencode.json`:
 }
 ```
 
-Reload the Desktop window (`Cmd+R`) after the first install.
+Reload the Desktop window (`Cmd+R`) after the first install. The first load asks for plugin trust ("启用"): the GUI declares `server-write` because its panel calls the plugin RPC through `Server.RpcAsync`.
 
 For development, keep the repository in `~/Codes` and symlink it into the plugins directory:
 
@@ -39,12 +41,13 @@ git clone https://github.com/xiaohui-zhangxh/oc-plugin-subagent-timeline \
   ~/Codes/oc-plugin-subagent-timeline
 ln -s ~/Codes/oc-plugin-subagent-timeline ~/.config/opencode/plugins/subagent-timeline
 cd ~/Codes/oc-plugin-subagent-timeline && npm install
-npm run dev
 ```
+
+Edit `gui/init.js` or `plugin.toml`; the Desktop plugin host reloads the local GUI. `npm run build` is only for the legacy Electron bundle.
 
 ## Usage / 使用
 
-- **Desktop**: type `/subagent-timeline` in the composer, pick “子代理时间线” in the command palette, or use the side panel’s `+` → 子代理.
+- **Desktop**: type `/subagent-timeline` in the composer, pick “子代理时间线” in the command palette, or use the side panel’s `+` → 子代理。面板标题旁的“简介 / 明细”可切换甘特时间线与明细表；点击一行打开对应子代理会话。
 - **TUI**: `/subagent-timeline` or `alt+t`.
 - **In the panel**: `↑↓` select, `Enter` open the selected child session, `v` switch Summary/Details in the TUI (the Desktop uses the buttons next to the title), `f` fullscreen, `r` refresh, `Esc` close.
 
@@ -82,20 +85,23 @@ The UI uses RPC polling, not server push: every 2 seconds while any subagent is 
 
 ```sh
 npm install
-npm run build   # build gui-experimental.cjs
-npm run dev     # watch build
+npm run build   # legacy bundle only (gui-experimental.cjs)
 ```
 
 Source layout:
 
 ```
+plugin.toml           Psychoscript GUI manifest (entry: gui/init.js)
+gui/init.js           Desktop panel (summary Gantt + details table)
+gui/view.js           Desktop GUI formatting helpers (port of view.ts)
+locales/{en,zh}.json  Desktop GUI strings
 index.ts              server: RPC, execution spans, model prices
 rpc.ts                typed RPC contract
 tui.tsx               terminal panel
 view.ts               shared formatting, cache and amount helpers
-src/gui.tsx           Desktop panel
-vite.config.ts        GUI bundle build
-gui-experimental.cjs  built GUI bundle (committed)
+src/gui.tsx           legacy Desktop panel source (not loaded)
+vite.config.ts        legacy GUI bundle build
+gui-experimental.cjs  legacy built GUI bundle (not loaded)
 ```
 
 ## License
